@@ -9,7 +9,7 @@ The extension maps Pi lifecycle events to spans using the official OpenTelemetry
 Pin installations to an immutable commit:
 
 ```bash
-pi install git:github.com/robobryce/pi-local-otel@COMMIT
+pi install git:github.com/brycelelbach/pi-local-otel@COMMIT
 ```
 
 ## Data policy

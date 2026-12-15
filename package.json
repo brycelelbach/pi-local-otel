@@ -25,11 +25,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/robobryce/pi-local-otel.git"
+    "url": "git+https://github.com/brycelelbach/pi-local-otel.git"
   },
-  "homepage": "https://github.com/robobryce/pi-local-otel#readme",
+  "homepage": "https://github.com/brycelelbach/pi-local-otel#readme",
   "bugs": {
-    "url": "https://github.com/robobryce/pi-local-otel/issues"
+    "url": "https://github.com/brycelelbach/pi-local-otel/issues"
   },
   "engines": {
     "node": ">=22.19.0"
