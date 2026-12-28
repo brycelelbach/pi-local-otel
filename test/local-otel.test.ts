@@ -178,6 +178,7 @@ test("lifecycle spans exclude prompts, payloads, headers, results, and error tex
 		toolResults: [{ content: secret }],
 	});
 	await emit("agent_settled", {});
+	await emit("model_select", { model: { id: "next-model", provider: "test-provider" }, source: "set" });
 	await emit("session_shutdown", { reason: "quit", targetSessionFile: secret });
 
 	const files = fs.readdirSync(logDir).filter((name) => name.endsWith(".jsonl"));
@@ -196,6 +197,18 @@ test("lifecycle spans exclude prompts, payloads, headers, results, and error tex
 	assert.equal(response.attributes["gen_ai.usage.input_tokens"], 10);
 	assert.equal(response.attributes["gen_ai.usage.output_tokens"], 5);
 	assert.equal(response.attributes["gen_ai.response.model"], "test-model");
+
+	const spans = new Map(records.map(({ record }) => [record.name, record]));
+	const parentName = (name: string) =>
+		records.find(({ record }) => record.id === spans.get(name).parentId)?.record.name;
+	assert.equal(new Set(records.map(({ record }) => record.traceId)).size, 1);
+	assert.equal(spans.get("pi.session").parentId, undefined);
+	assert.equal(parentName("pi.agent"), "pi.session");
+	assert.equal(parentName("pi.turn"), "pi.agent");
+	for (const name of ["pi.provider.request", "pi.llm.response", "pi.tool"]) {
+		assert.equal(parentName(name), "pi.turn");
+	}
+	assert.equal(parentName("pi.model.select"), "pi.session");
 });
 
 test("capture creates no empty per-process file", () => {

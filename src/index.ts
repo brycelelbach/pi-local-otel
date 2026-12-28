@@ -1,4 +1,11 @@
-import { SpanStatusCode, type Attributes, type Span } from "@opentelemetry/api";
+import {
+	ROOT_CONTEXT,
+	SpanStatusCode,
+	trace,
+	type Attributes,
+	type Context,
+	type Span,
+} from "@opentelemetry/api";
 import { defaultResource, resourceFromAttributes } from "@opentelemetry/resources";
 import {
 	BasicTracerProvider,
@@ -125,6 +132,13 @@ export default function localOtel(pi: ExtensionAPI): void {
 	let providerSpan: Span | undefined;
 	const toolSpans = new Map<string, Span>();
 
+	// Pi's handlers do not share an async context, so parents are passed explicitly.
+	const under = (...candidates: Array<Span | undefined>): Context => {
+		const parent = candidates.find((span) => span?.isRecording());
+		return parent ? trace.setSpan(ROOT_CONTEXT, parent) : ROOT_CONTEXT;
+	};
+	const underCurrent = (): Context => under(turnSpan, agentSpan, sessionSpan);
+
 	pi.on(
 		"session_start",
 		guard<"session_start">((event, ctx) => {
@@ -139,7 +153,11 @@ export default function localOtel(pi: ExtensionAPI): void {
 		"before_agent_start",
 		guard<"before_agent_start">((_event, ctx) => {
 			finishSpan(agentSpan, true);
-			agentSpan = tracer.startSpan("pi.agent", { attributes: contextAttributes(ctx) });
+			agentSpan = tracer.startSpan(
+				"pi.agent",
+				{ attributes: contextAttributes(ctx) },
+				under(sessionSpan),
+			);
 		}),
 	);
 
@@ -147,10 +165,14 @@ export default function localOtel(pi: ExtensionAPI): void {
 		"turn_start",
 		guard<"turn_start">((event, ctx) => {
 			finishSpan(turnSpan, true);
-			turnSpan = tracer.startSpan("pi.turn", {
-				attributes: { ...contextAttributes(ctx), "pi.turn.index": event.turnIndex },
-				startTime: event.timestamp,
-			});
+			turnSpan = tracer.startSpan(
+				"pi.turn",
+				{
+					attributes: { ...contextAttributes(ctx), "pi.turn.index": event.turnIndex },
+					startTime: event.timestamp,
+				},
+				under(agentSpan, sessionSpan),
+			);
 		}),
 	);
 
@@ -166,9 +188,11 @@ export default function localOtel(pi: ExtensionAPI): void {
 		"before_provider_request",
 		guard<"before_provider_request">((_event, ctx) => {
 			finishSpan(providerSpan, true);
-			providerSpan = tracer.startSpan("pi.provider.request", {
-				attributes: { ...contextAttributes(ctx), "gen_ai.operation.name": "chat" },
-			});
+			providerSpan = tracer.startSpan(
+				"pi.provider.request",
+				{ attributes: { ...contextAttributes(ctx), "gen_ai.operation.name": "chat" } },
+				underCurrent(),
+			);
 		}),
 	);
 
@@ -192,7 +216,7 @@ export default function localOtel(pi: ExtensionAPI): void {
 				"gen_ai.response.finish_reason": message.stopReason,
 				"gen_ai.response.model": message.responseModel || message.model,
 			};
-			const span = tracer.startSpan("pi.llm.response", { attributes });
+			const span = tracer.startSpan("pi.llm.response", { attributes }, underCurrent());
 			finishSpan(span, message.stopReason === "error");
 		}),
 	);
@@ -204,13 +228,17 @@ export default function localOtel(pi: ExtensionAPI): void {
 			finishSpan(existing, true);
 			toolSpans.set(
 				event.toolCallId,
-				tracer.startSpan("pi.tool", {
-					attributes: {
-						...contextAttributes(ctx),
-						"gen_ai.tool.call.id": event.toolCallId,
-						"gen_ai.tool.name": event.toolName,
+				tracer.startSpan(
+					"pi.tool",
+					{
+						attributes: {
+							...contextAttributes(ctx),
+							"gen_ai.tool.call.id": event.toolCallId,
+							"gen_ai.tool.name": event.toolName,
+						},
 					},
-				}),
+					underCurrent(),
+				),
 			);
 		}),
 	);
@@ -231,13 +259,17 @@ export default function localOtel(pi: ExtensionAPI): void {
 	pi.on(
 		"session_compact",
 		guard<"session_compact">((event, ctx) => {
-			const span = tracer.startSpan("pi.session.compact", {
-				attributes: {
-					...contextAttributes(ctx),
-					"pi.compaction.reason": event.reason,
-					"pi.compaction.will_retry": event.willRetry,
+			const span = tracer.startSpan(
+				"pi.session.compact",
+				{
+					attributes: {
+						...contextAttributes(ctx),
+						"pi.compaction.reason": event.reason,
+						"pi.compaction.will_retry": event.willRetry,
+					},
 				},
-			});
+				underCurrent(),
+			);
 			span.end();
 		}),
 	);
@@ -245,14 +277,18 @@ export default function localOtel(pi: ExtensionAPI): void {
 	pi.on(
 		"model_select",
 		guard<"model_select">((event, ctx) => {
-			const span = tracer.startSpan("pi.model.select", {
-				attributes: {
-					...contextAttributes(ctx),
-					"gen_ai.request.model": event.model.id,
-					"gen_ai.provider.name": event.model.provider,
-					"pi.model.selection_source": event.source,
+			const span = tracer.startSpan(
+				"pi.model.select",
+				{
+					attributes: {
+						...contextAttributes(ctx),
+						"gen_ai.request.model": event.model.id,
+						"gen_ai.provider.name": event.model.provider,
+						"pi.model.selection_source": event.source,
+					},
 				},
-			});
+				underCurrent(),
+			);
 			span.end();
 		}),
 	);
@@ -260,13 +296,17 @@ export default function localOtel(pi: ExtensionAPI): void {
 	pi.on(
 		"thinking_level_select",
 		guard<"thinking_level_select">((event, ctx) => {
-			const span = tracer.startSpan("pi.thinking.select", {
-				attributes: {
-					...contextAttributes(ctx),
-					"pi.thinking.level": event.level,
-					"pi.thinking.previous_level": event.previousLevel,
+			const span = tracer.startSpan(
+				"pi.thinking.select",
+				{
+					attributes: {
+						...contextAttributes(ctx),
+						"pi.thinking.level": event.level,
+						"pi.thinking.previous_level": event.previousLevel,
+					},
 				},
-			});
+				underCurrent(),
+			);
 			span.end();
 		}),
 	);

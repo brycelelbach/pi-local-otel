@@ -121,6 +121,15 @@ function safeNumber(value: unknown): number | undefined {
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+function parentSpanId(record: Record<string, unknown>): string | undefined {
+	const parent = record.parentSpanContext as Record<string, unknown> | undefined;
+	return parent?.traceId === record.traceId &&
+		typeof parent?.spanId === "string" &&
+		/^[0-9a-f]{16}$/i.test(parent.spanId)
+		? parent.spanId
+		: undefined;
+}
+
 function sanitizeLocalOtelSpan(value: unknown): Record<string, unknown> | undefined {
 	if (!value || typeof value !== "object") return undefined;
 	const record = value as Record<string, unknown>;
@@ -149,6 +158,7 @@ function sanitizeLocalOtelSpan(value: unknown): Record<string, unknown> | undefi
 		},
 		traceId: record.traceId,
 		id: record.id,
+		parentId: parentSpanId(record),
 		name: record.name,
 		kind: safeNumber(record.kind),
 		timestamp,

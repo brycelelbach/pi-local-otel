@@ -14,7 +14,7 @@ pi install git:github.com/brycelelbach/pi-local-otel@COMMIT
 
 ## Data policy
 
-Spans contain lifecycle names, session/model/tool identifiers, durations, status, token usage, cache usage, and reported cost. They never include prompts, responses, message content, tool arguments, tool results, headers, raw provider payloads, working directories, or error text.
+Spans contain lifecycle names, session/model/tool identifiers, durations, status, token usage, cache usage, and reported cost. Spans of one session share a trace ID, and `parentId` nests them: session, agent, turn, then provider requests, responses, and tools. They never include prompts, responses, message content, tool arguments, tool results, headers, raw provider payloads, working directories, or error text.
 
 Each Pi process lazily creates one mode-`0600` JSONL file in a mode-`0700` directory when its first span is ready. It does not create empty files merely because Pi started. The extension holds verified directory and file descriptors, uses exclusive/no-follow creation, and stops capture if an inode, owner, or private mode changes. On Linux, file operations are anchored through the held directory descriptor; other platforms use identity checks around pathname operations. Existing log directories must already be private, owned by the current user, and not be symbolic links; telemetry stays disabled if the local sink cannot be opened safely.
 
